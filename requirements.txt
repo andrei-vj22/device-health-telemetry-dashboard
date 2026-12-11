@@ -1,0 +1,7 @@
+ncclient
+streamlit
+requests
+pandas
+plotly
+pytest
+python-dotenv
