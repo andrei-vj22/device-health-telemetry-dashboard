@@ -19,7 +19,7 @@ through Webex when configured thresholds are exceeded.
 
 ## Team Members
 
-- Scrum Leader: You
+- Scrum Leader: Andrei
 - NETCONF Developer: Enzo
 - Dashboard Developer: Lorenz
 - API and CI/CD Developer: Lloyd
