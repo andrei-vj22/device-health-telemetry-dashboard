@@ -1,13 +1,13 @@
 
 import os
 import streamlit as st
-import pandas as pd
 
 from netconf.connection import get_device_telemetry
+from dashboard.interface import show_dashboard
 
 
 # ==========================================
-# DEVICE HEALTH & TELEMETRY DASHBOARD
+# PAGE CONFIGURATION
 # ==========================================
 
 st.set_page_config(
@@ -15,21 +15,6 @@ st.set_page_config(
     page_icon="🖥️",
     layout="wide"
 )
-
-
-# ==========================================
-# APPLICATION HEADER
-# ==========================================
-
-st.title("Device Health & Telemetry Dashboard")
-
-st.write(
-    "Monitor Cisco network device health, retrieve live "
-    "NETCONF telemetry, and receive alerts when thresholds "
-    "are exceeded."
-)
-
-st.divider()
 
 
 # ==========================================
@@ -68,54 +53,36 @@ def get_credentials():
 
 
 # ==========================================
-# SIDEBAR
+# SIDEBAR - CONNECTION SETTINGS
 # ==========================================
 
-st.sidebar.title("Dashboard Settings")
+st.sidebar.title("Device Connection")
 
-st.sidebar.success("Live NETCONF Device")
+st.sidebar.success("NETCONF Device Monitoring")
 
-st.sidebar.write(
-    "**Device:** Cisco Catalyst 9000"
-)
-
-st.sidebar.write(
-    "**Connection:** NETCONF"
-)
-
-st.sidebar.write(
-    "**Port:** 830"
-)
+st.sidebar.write("**Device:** Cisco Catalyst 9000")
+st.sidebar.write("**Protocol:** NETCONF")
+st.sidebar.write("**Port:** 830")
 
 st.sidebar.divider()
 
 if st.sidebar.button(
-    "🔄 Refresh Device Telemetry",
+    "🔄 Retrieve Device Telemetry",
+    type="primary",
     use_container_width=True
 ):
 
-    st.session_state.telemetry = None
-    st.session_state.alerts = []
-    st.rerun()
-
-
-# ==========================================
-# LIVE DEVICE CONNECTION
-# ==========================================
-
-st.subheader("Live Device Connection")
-
-if st.button(
-    "Retrieve Device Telemetry",
-    type="primary"
-):
-
     try:
-
         username, password = get_credentials()
 
+        if not password:
+            raise ValueError(
+                "NETCONF password is missing. "
+                "Check your .streamlit/secrets.toml file."
+            )
+
         with st.spinner(
-            "Connecting to Cisco Catalyst 9000 and retrieving NETCONF data..."
+            "Connecting to Cisco device and retrieving telemetry..."
         ):
 
             telemetry = get_device_telemetry(
@@ -124,12 +91,9 @@ if st.button(
             )
 
         st.session_state.telemetry = telemetry
-
         st.session_state.alerts = []
 
-        st.success(
-            "NETCONF telemetry retrieved successfully!"
-        )
+        st.sidebar.success("Telemetry retrieved successfully!")
 
     except Exception as error:
 
@@ -142,202 +106,72 @@ if st.button(
 
 
 # ==========================================
-# DISPLAY TELEMETRY
+# MAIN DASHBOARD
 # ==========================================
 
 telemetry = st.session_state.telemetry
 
-
 if telemetry is not None:
 
-    st.divider()
-
-    # ======================================
-    # DEVICE INFORMATION
-    # ======================================
-
-    st.subheader("Device Information")
-
-    col1, col2, col3 = st.columns(3)
-
-    with col1:
-
-        st.metric(
-            "Device Hostname",
-            telemetry.get("device_name", "N/A")
-        )
-
-    with col2:
-
-        st.metric(
-            "Connection Status",
-            telemetry.get("connection_status", "Unknown")
-        )
-
-    with col3:
-
-        st.metric(
-            "Device Address",
-            telemetry.get("device_ip", "N/A")
-        )
+    # Display Lorenz's dashboard using Enzo's live data.
+    show_dashboard(telemetry)
 
     st.divider()
 
     # ======================================
-    # DEVICE HEALTH METRICS
+    # THRESHOLD MONITORING - LLOYD
     # ======================================
 
-    st.subheader("Device Health Metrics")
+    st.subheader("🚨 Threshold Monitoring")
 
     cpu = telemetry.get("cpu_usage")
     memory = telemetry.get("memory_usage")
 
-    col1, col2, col3 = st.columns(3)
-
-    with col1:
-
-        st.metric(
-            label="CPU Utilization",
-            value=f"{cpu}%" if cpu is not None else "N/A"
-        )
-
-    with col2:
-
-        st.metric(
-            label="Memory Utilization",
-            value=f"{memory}%" if memory is not None else "N/A"
-        )
-
-    with col3:
-
-        st.metric(
-            label="Interface Status",
-            value=telemetry.get("interface_status", "UNKNOWN")
-        )
-
-    st.caption(
-        "CPU and memory values are displayed only when "
-        "the corresponding NETCONF operational data is available."
-    )
-
-    st.divider()
-
-    # ======================================
-    # INTERFACE STATISTICS
-    # ======================================
-
-    st.subheader("Interface Statistics")
-
-    col1, col2, col3 = st.columns(3)
-
-    with col1:
-
-        st.metric(
-            "Total Interfaces",
-            telemetry.get("total_interfaces", 0)
-        )
-
-    with col2:
-
-        st.metric(
-            "Interfaces UP",
-            telemetry.get("interfaces_up", 0)
-        )
-
-    with col3:
-
-        st.metric(
-            "Interfaces DOWN",
-            telemetry.get("interfaces_down", 0)
-        )
-
-    # ======================================
-    # INTERFACE TABLE
-    # ======================================
-
-    st.subheader("Network Interfaces")
-
-    interfaces = telemetry.get("interfaces", [])
-
-    if interfaces:
-
-        interface_df = pd.DataFrame(interfaces)
-
-        interface_df = interface_df.rename(
-            columns={
-                "name": "Interface",
-                "admin_status": "Administrative Status",
-                "oper_status": "Operational Status",
-                "speed": "Speed"
-            }
-        )
-
-        st.dataframe(
-            interface_df,
-            use_container_width=True,
-            hide_index=True
-        )
-
-    else:
-
-        st.warning(
-            "No interface operational data was returned "
-            "by the NETCONF server."
-        )
-
-    st.divider()
-
-    # ======================================
-    # THRESHOLD MONITORING
-    # ======================================
-
-    st.subheader("Threshold Monitoring")
-
     alerts = []
 
-    if cpu is not None and memory is not None:
+    try:
 
-        try:
+        from monitoring.thresholds import check_thresholds
 
-            from monitoring.thresholds import check_thresholds
+        alerts = check_thresholds(telemetry) or []
 
-            alerts = check_thresholds(telemetry) or []
+        st.session_state.alerts = alerts
 
-        except Exception as error:
+        if alerts:
 
-            st.warning(
-                f"Threshold monitoring unavailable: {error}"
+            for alert in alerts:
+                st.warning(str(alert))
+
+        elif cpu is not None or memory is not None:
+
+            st.success(
+                "No threshold alerts detected."
             )
 
-    else:
+        else:
 
-        st.info(
-            "CPU or memory telemetry is unavailable. "
-            "Threshold checks requiring these metrics were skipped."
+            st.info(
+                "CPU and memory telemetry are unavailable. "
+                "Threshold monitoring may be limited."
+            )
+
+    except Exception as error:
+
+        st.warning(
+            f"Threshold monitoring is unavailable: {error}"
         )
 
-    st.session_state.alerts = alerts
-
-    if alerts:
-
-        for alert in alerts:
-            st.warning(str(alert))
-
-    elif cpu is not None and memory is not None:
-
-        st.success(
-            "All monitored metrics are within configured thresholds."
-        )
+        st.session_state.alerts = []
 
     # ======================================
-    # WEBEX NOTIFICATIONS
+    # WEBEX NOTIFICATIONS - LLOYD
     # ======================================
 
     st.divider()
 
-    st.subheader("Webex Notifications")
+    st.subheader("📨 Webex Notifications")
 
-    if alerts:
+    if st.session_state.alerts:
 
         st.warning(
             "One or more device health alerts were detected."
@@ -350,7 +184,8 @@ if telemetry is not None:
                 from alerts.webex import send_webex_alert
 
                 message = "\n".join(
-                    str(alert) for alert in alerts
+                    str(alert)
+                    for alert in st.session_state.alerts
                 )
 
                 send_webex_alert(message)
@@ -370,7 +205,7 @@ if telemetry is not None:
         st.info("No alerts to send.")
 
     # ======================================
-    # RAW TELEMETRY DATA
+    # RAW NETCONF DATA
     # ======================================
 
     st.divider()
@@ -379,8 +214,6 @@ if telemetry is not None:
 
     with st.expander("View Retrieved Device Telemetry"):
 
-        # Avoid displaying the entire running configuration
-        # in the telemetry summary.
         display_data = {
             key: value
             for key, value in telemetry.items()
@@ -400,12 +233,18 @@ if telemetry is not None:
         else:
             st.info("Running configuration is unavailable.")
 
-
 else:
+
+    st.title("Device Health & Telemetry Dashboard")
+
+    st.write(
+        "Connect to your Cisco network device to retrieve "
+        "live NETCONF telemetry and monitor device health."
+    )
 
     st.info(
         "The dashboard is waiting for a NETCONF connection. "
-        "Click 'Retrieve Device Telemetry' to load actual device data."
+        "Use the button in the sidebar to retrieve device telemetry."
     )
 
 
