@@ -4,6 +4,7 @@ import streamlit as st
 
 from netconf.connection import get_device_telemetry
 from dashboard.interface import show_dashboard
+from monitoring.thresholds import check_thresholds
 
 
 # ==========================================
@@ -124,44 +125,45 @@ if telemetry is not None:
 
     st.subheader("🚨 Threshold Monitoring")
 
-    cpu = telemetry.get("cpu_usage")
-    memory = telemetry.get("memory_usage")
+    # Evaluate available telemetry independently.
+    alerts = check_thresholds(telemetry) or []
 
-    alerts = []
+    st.session_state.alerts = alerts
 
-    try:
+    monitored_metrics = [
+        metric
+        for metric in ["cpu_usage", "memory_usage"]
+        if telemetry.get(metric) is not None
+    ]
 
-        from monitoring.thresholds import check_thresholds
+    if alerts:
 
-        alerts = check_thresholds(telemetry) or []
+        for alert in alerts:
 
-        st.session_state.alerts = alerts
+            alert = str(alert)
 
-        if alerts:
+            if alert.startswith("[CRITICAL]"):
+                st.error(alert)
 
-            for alert in alerts:
-                st.warning(str(alert))
+            elif alert.startswith("[WARNING]"):
+                st.warning(alert)
 
-        elif cpu is not None or memory is not None:
+            else:
+                st.info(alert)
 
-            st.success(
-                "No threshold alerts detected."
-            )
+    elif monitored_metrics:
 
-        else:
-
-            st.info(
-                "CPU and memory telemetry are unavailable. "
-                "Threshold monitoring may be limited."
-            )
-
-    except Exception as error:
-
-        st.warning(
-            f"Threshold monitoring is unavailable: {error}"
+        st.success(
+            "All available device health metrics "
+            "are within configured thresholds."
         )
 
-        st.session_state.alerts = []
+    else:
+
+        st.info(
+            "CPU and memory telemetry are unavailable. "
+            "Threshold monitoring cannot be completed."
+        )
 
     # ======================================
     # WEBEX NOTIFICATIONS - LLOYD
@@ -259,3 +261,5 @@ st.caption(
     "Python | NETCONF | Cisco IOS XE | Streamlit | "
     "Webex API | Jenkins"
 )
+
+
