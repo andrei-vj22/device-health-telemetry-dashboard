@@ -1,6 +1,7 @@
 
 import os
 import xml.etree.ElementTree as ET
+import socket
 
 from ncclient import manager
 
@@ -208,7 +209,7 @@ def get_device_telemetry(username=None, password=None):
 
     telemetry = {
         "device_name": "Cisco Catalyst 9000",
-        "device_ip": HOST,
+        "device_ip": socket.gethostbyname(HOST),
         "connection_status": "Disconnected",
         "cpu_usage": None,
         "memory_usage": None,

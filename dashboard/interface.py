@@ -198,18 +198,29 @@ def normalize_devices(data):
             status = "Warning"
 
         elif interface_status == "UP":
-            status = "Online"
-
+                            status = "Online"
+        
+        elif interface_status == "PARTIAL":
+                            status = "Warning"
+        
+        elif interface_status == "UNKNOWN":
+                            status = "Unknown"
+        
         else:
-            status = str(device.get("status", "Unknown")).title()
-
+                            status = str(
+                                device.get("status", "Unknown")
+                            ).title()
+        
         normalized.append({
             "Device": device.get(
                 "device_name",
                 device.get("name", "Unknown Device")
             ),
             "Type": device.get("device_type", "Network Device"),
-            "IP Address": device.get("ip_address", "N/A"),
+           "IP Address": device.get(
+    "device_ip",
+    device.get("ip_address", "N/A")
+),
             "Status": status,
             "CPU": cpu,
             "Memory": memory,
