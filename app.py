@@ -1,9 +1,12 @@
 
 import os
+from datetime import datetime
+
 import streamlit as st
 
 from netconf.connection import get_device_telemetry
 from dashboard.interface import show_dashboard
+from alerts.webex import send_webex_alert
 from monitoring.thresholds import check_thresholds
 
 
@@ -27,6 +30,21 @@ if "telemetry" not in st.session_state:
 
 if "alerts" not in st.session_state:
     st.session_state.alerts = []
+
+if "last_webex_alert_signature" not in st.session_state:
+    st.session_state.last_webex_alert_signature = None
+
+if "auto_monitoring" not in st.session_state:
+    st.session_state.auto_monitoring = True
+
+if "manual_refresh_requested" not in st.session_state:
+    st.session_state.manual_refresh_requested = False
+
+if "last_successful_retrieval" not in st.session_state:
+    st.session_state.last_successful_retrieval = None
+
+if "retrieval_error" not in st.session_state:
+    st.session_state.retrieval_error = None
 
 
 # ==========================================
@@ -67,54 +85,131 @@ st.sidebar.write("**Port:** 830")
 
 st.sidebar.divider()
 
+st.sidebar.checkbox(
+    "Enable automatic monitoring (5 minutes refresh)",
+    key="auto_monitoring"
+)
+
 if st.sidebar.button(
     "🔄 Retrieve Device Telemetry",
     type="primary",
     use_container_width=True
 ):
+    st.session_state.manual_refresh_requested = True
 
-    try:
-        username, password = get_credentials()
 
-        if not password:
-            raise ValueError(
-                "NETCONF password is missing. "
-                "Check your .streamlit/secrets.toml file."
+# ==========================================
+# AUTOMATIC TELEMETRY MONITORING
+# ==========================================
+
+@st.fragment(
+    run_every=(
+        "300s"
+        if st.session_state.auto_monitoring
+        else None
+    )
+)
+def monitoring_dashboard():
+
+    auto_enabled = st.session_state.auto_monitoring
+    manual_requested = st.session_state.manual_refresh_requested
+
+    # --------------------------------------
+    # RETRIEVE TELEMETRY
+    # --------------------------------------
+
+    if auto_enabled or manual_requested:
+
+        st.session_state.manual_refresh_requested = False
+
+        try:
+
+            username, password = get_credentials()
+            st.sidebar.write("Username:", username)
+            st.sidebar.write("Password loaded:", bool(password))
+
+            if not password:
+                raise ValueError(
+                    "NETCONF password is missing. "
+                    "Check your .streamlit/secrets.toml file."
+                )
+
+            with st.spinner(
+                "Connecting to Cisco device and retrieving telemetry..."
+            ):
+
+                telemetry = get_device_telemetry(
+                    username=username,
+                    password=password
+                )
+
+            st.session_state.telemetry = telemetry
+            st.session_state.retrieval_error = None
+
+            st.session_state.last_successful_retrieval = (
+                datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             )
 
-        with st.spinner(
-            "Connecting to Cisco device and retrieving telemetry..."
-        ):
+        except Exception as error:
 
-            telemetry = get_device_telemetry(
-                username=username,
-                password=password
-            )
+            st.session_state.retrieval_error = str(error)
 
-        st.session_state.telemetry = telemetry
-        st.session_state.alerts = []
+    # --------------------------------------
+    # RETRIEVAL STATUS
+    # --------------------------------------
 
-        st.sidebar.success("Telemetry retrieved successfully!")
-
-    except Exception as error:
-
-        st.session_state.telemetry = None
-        st.session_state.alerts = []
+    if st.session_state.retrieval_error:
 
         st.error(
-            f"Unable to retrieve device telemetry: {error}"
+            "Unable to retrieve device telemetry: "
+            f"{st.session_state.retrieval_error}"
         )
 
+    if st.session_state.last_successful_retrieval:
 
-# ==========================================
-# MAIN DASHBOARD
-# ==========================================
+        st.caption(
+            "Last successful retrieval: "
+            f"{st.session_state.last_successful_retrieval}"
+        )
 
-telemetry = st.session_state.telemetry
+    if auto_enabled:
 
-if telemetry is not None:
+        st.caption(
+            "Automatic monitoring is enabled. "
+            "Telemetry refreshes every 5 minutes."
+        )
 
-    # Display Lorenz's dashboard using Enzo's live data.
+    else:
+
+        st.caption(
+            "Automatic monitoring is disabled. "
+            "Use the manual retrieval button to update telemetry."
+        )
+
+    # --------------------------------------
+    # MAIN DASHBOARD
+    # --------------------------------------
+
+    telemetry = st.session_state.telemetry
+
+    if telemetry is None:
+
+        st.title("Device Health & Telemetry Dashboard")
+
+        st.write(
+            "Connect to your Cisco network device to retrieve "
+            "NETCONF telemetry and monitor device health."
+        )
+
+        st.info(
+            "The dashboard is waiting for a NETCONF connection. "
+            "Enable automatic monitoring or use the manual "
+            "retrieval button."
+        )
+
+        return
+
+    # Display Lorenz's dashboard using Enzo's telemetry.
     show_dashboard(telemetry)
 
     st.divider()
@@ -125,86 +220,120 @@ if telemetry is not None:
 
     st.subheader("🚨 Threshold Monitoring")
 
-    # Evaluate available telemetry independently.
-    alerts = check_thresholds(telemetry) or []
+    cpu = telemetry.get("cpu_usage")
+    memory = telemetry.get("memory_usage")
 
-    st.session_state.alerts = alerts
+    try:
 
-    monitored_metrics = [
-        metric
-        for metric in ["cpu_usage", "memory_usage"]
-        if telemetry.get(metric) is not None
-    ]
+        alerts = check_thresholds(telemetry) or []
 
-    if alerts:
+        st.session_state.alerts = alerts
 
-        for alert in alerts:
+        monitored_metrics = [
+            metric
+            for metric in ["cpu_usage", "memory_usage"]
+            if telemetry.get(metric) is not None
+        ]
 
-            alert = str(alert)
+        if alerts:
 
-            if alert.startswith("[CRITICAL]"):
-                st.error(alert)
+            for alert in alerts:
 
-            elif alert.startswith("[WARNING]"):
-                st.warning(alert)
+                alert = str(alert)
 
-            else:
-                st.info(alert)
+                if alert.startswith("[CRITICAL]"):
+                    st.error(alert)
 
-    elif monitored_metrics:
+                elif alert.startswith("[WARNING]"):
+                    st.warning(alert)
 
-        st.success(
-            "All available device health metrics "
-            "are within configured thresholds."
+                else:
+                    st.info(alert)
+
+        elif monitored_metrics:
+
+            st.success(
+                "All available device health metrics "
+                "are within configured thresholds."
+            )
+
+        else:
+
+            st.info(
+                "CPU and memory telemetry are unavailable. "
+                "Threshold monitoring cannot be completed."
+            )
+
+    except Exception as error:
+
+        st.warning(
+            f"Threshold monitoring is unavailable: {error}"
         )
 
-    else:
-
-        st.info(
-            "CPU and memory telemetry are unavailable. "
-            "Threshold monitoring cannot be completed."
-        )
+        st.session_state.alerts = []
 
     # ======================================
-    # WEBEX NOTIFICATIONS - LLOYD
+    # AUTOMATIC WEBEX NOTIFICATIONS - LLOYD
     # ======================================
 
     st.divider()
 
-    st.subheader("📨 Webex Notifications")
+    st.subheader("📨 Automatic Webex Notifications")
 
     if st.session_state.alerts:
 
-        st.warning(
-            "One or more device health alerts were detected."
+        current_alerts = tuple(
+            str(alert)
+            for alert in st.session_state.alerts
         )
 
-        if st.button("Send Alerts to Webex"):
+        # Send only when the active alert set changes.
+        if current_alerts != st.session_state.last_webex_alert_signature:
 
             try:
 
-                from alerts.webex import send_webex_alert
-
-                message = "\n".join(
-                    str(alert)
-                    for alert in st.session_state.alerts
+                message = (
+                    "**🚨 DEVICE HEALTH ALERT**\n\n"
+                    f"**Device:** {telemetry.get('device_name', 'Unknown')}\n"
+                    f"**IP Address:** {telemetry.get('device_ip', 'N/A')}\n"
+                    f"**CPU Usage:** {cpu if cpu is not None else 'N/A'}%\n"
+                    f"**Memory Usage:** {memory if memory is not None else 'N/A'}%\n\n"
+                    "**Detected Issues:**\n"
+                    + "\n".join(
+                        f"- {alert}"
+                        for alert in current_alerts
+                    )
                 )
 
                 send_webex_alert(message)
 
+                st.session_state.last_webex_alert_signature = (
+                    current_alerts
+                )
+
                 st.success(
-                    "Alerts sent to Webex successfully!"
+                    "Threshold alerts automatically sent to Webex!"
                 )
 
             except Exception as error:
 
                 st.error(
-                    f"Unable to send Webex alert: {error}"
+                    f"Unable to send Webex notification: {error}"
                 )
+
+        else:
+
+            st.info(
+                "These active alerts have already been sent to Webex."
+            )
 
     else:
 
-        st.info("No alerts to send.")
+        st.session_state.last_webex_alert_signature = None
+
+        st.success(
+            "No active threshold alerts. No Webex notification needed."
+        )
 
     # ======================================
     # RAW NETCONF DATA
@@ -232,22 +361,16 @@ if telemetry is not None:
 
         if configuration:
             st.code(configuration, language="xml")
+
         else:
             st.info("Running configuration is unavailable.")
 
-else:
 
-    st.title("Device Health & Telemetry Dashboard")
+# ==========================================
+# RUN DASHBOARD
+# ==========================================
 
-    st.write(
-        "Connect to your Cisco network device to retrieve "
-        "live NETCONF telemetry and monitor device health."
-    )
-
-    st.info(
-        "The dashboard is waiting for a NETCONF connection. "
-        "Use the button in the sidebar to retrieve device telemetry."
-    )
+monitoring_dashboard()
 
 
 # ==========================================
@@ -261,5 +384,3 @@ st.caption(
     "Python | NETCONF | Cisco IOS XE | Streamlit | "
     "Webex API | Jenkins"
 )
-
-
