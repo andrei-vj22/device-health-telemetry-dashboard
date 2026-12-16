@@ -1,5 +1,5 @@
 ncclient
-streamlit
+streamlit>=1.37.0
 requests
 pandas
 plotly
