@@ -1,35 +1,21 @@
 pipeline {
     agent any
 
+    environment {
+        PYTHON = 'C:\\Users\\Julia\\Downloads\\Python3-15\\python.exe'
+    }
+
     stages {
         stage('Install Dependencies') {
             steps {
-                script {
-                    if (isUnix()) {
-                        sh '''
-                            python3 -m venv .venv
-                            .venv/bin/python -m pip install -r requirements.txt pytest
-                        '''
-                    } else {
-                        bat '''
-                            python -m venv .venv
-                            if errorlevel 1 exit /b 1
-                            .venv\\Scripts\\python.exe -m pip install -r requirements.txt pytest
-                        '''
-                    }
-                }
+                bat '"%PYTHON%" -m venv .venv'
+                bat '.venv\\Scripts\\python.exe -m pip install -r requirements.txt pytest'
             }
         }
 
         stage('Run Automated Tests') {
             steps {
-                script {
-                    if (isUnix()) {
-                        sh '.venv/bin/python -m pytest tests/test_ci.py -v --junitxml=test-results.xml'
-                    } else {
-                        bat '.venv\\Scripts\\python.exe -m pytest tests/test_ci.py -v --junitxml=test-results.xml'
-                    }
-                }
+                bat '.venv\\Scripts\\python.exe -m pytest tests/test_ci.py -v --junitxml=test-results.xml'
             }
         }
     }
