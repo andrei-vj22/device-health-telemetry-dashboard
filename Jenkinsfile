@@ -2,13 +2,15 @@ pipeline {
     agent any
 
     environment {
-        PYTHON = 'C:\\Users\\Julia\\Downloads\\Python3-15\\python.exe'
+        PYTHON = 'C:\\Users\\Julia\\AppData\\Local\\Programs\\Python\\Python315\\python.exe'
     }
 
     stages {
         stage('Install Dependencies') {
             steps {
+                bat '"%PYTHON%" --version'
                 bat '"%PYTHON%" -m venv .venv'
+                bat '.venv\\Scripts\\python.exe -m pip install --upgrade pip'
                 bat '.venv\\Scripts\\python.exe -m pip install -r requirements.txt pytest'
             }
         }
